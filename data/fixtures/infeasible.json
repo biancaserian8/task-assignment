@@ -1,0 +1,10 @@
+{
+    "source": "request",
+    "status": "infeasible",
+    "unassignableTaskIds": [
+        3
+    ],
+    "totalHours": 9.5,
+    "minCost": null,
+    "minMakespan": null
+}

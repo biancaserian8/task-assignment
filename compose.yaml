@@ -1,0 +1,31 @@
+services:
+  backend:
+    build: ./docker/backend
+    working_dir: /app
+    volumes:
+      - ./backend:/app
+      # Writable so that `app:export-fixtures` can regenerate the fixtures. Requests never write here.
+      - ./data:/data
+    ports:
+      - "8000:8000"
+    environment:
+      SAMPLE_DATA_DIR: /data
+
+  frontend:
+    build: ./docker/frontend
+    working_dir: /app
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
+      - ./data:/data:ro
+    ports:
+      - "3000:3000"
+    environment:
+      NUXT_BACKEND_URL: http://backend:8000
+      NUXT_SAMPLE_DATA_DIR: /data
+      NUXT_USE_MOCK: ${NUXT_USE_MOCK:-false}
+    depends_on:
+      - backend
+
+volumes:
+  frontend_node_modules:

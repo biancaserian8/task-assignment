@@ -1,0 +1,6 @@
+{
+    "errors": [
+        "employees[0].skillLevel: This value should be positive.",
+        "tasks[0].estimation: This value should not be null."
+    ]
+}
