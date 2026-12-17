@@ -160,7 +160,7 @@ split with the lowest makespan. The cost is always optimal.
 **Minimum makespan.** This problem is NP-hard, so the optimization combines fast steps with a bounded
 exact search (see [ADR 0001](docs/adr/0001-makespan-heuristic-with-bounded-branch-and-bound.md)):
 
-1. Greedy: most constrained task first, longest first, to the least-loaded eligible employee.
+1. First assignment: most constrained task first, longest first, to the least-loaded eligible employee.
 2. Local search: move or swap tasks while that lowers the makespan, the number of employees at the
    makespan, or the cost.
 3. Lower bound: the largest of the longest task, and, for every group of employees, the work that
