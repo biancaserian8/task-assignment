@@ -23,7 +23,7 @@ final class OptimizationServiceTest extends TestCase
     public function testLowerBoundUsesWorkOnlyARestrictedGroupCanDo(): void
     {
         // Employee 0 alone may take tasks 0 and 1 (4 h together); everyone may take task 2.
-        $input = new OptimizationInput([200, 200, 100], [0b001, 0b001, 0b111], [100, 100, 100]);
+        $input = new OptimizationInput([200, 200, 100], [[0], [0], [0, 1, 2]], [100, 100, 100]);
 
         $result = new OptimizationService()->optimize($input);
 
@@ -35,7 +35,7 @@ final class OptimizationServiceTest extends TestCase
     public function testLowerBoundUsesPigeonholeOnLongestTasks(): void
     {
         // Three 5 h tasks on two employees: two of them must share an employee.
-        $input = new OptimizationInput([500, 500, 500], [0b11, 0b11, 0b11], [100, 100]);
+        $input = new OptimizationInput([500, 500, 500], [[0, 1], [0, 1], [0, 1]], [100, 100]);
 
         self::assertSame(1000, new OptimizationService()->optimize($input)->lowerBound);
     }
@@ -44,7 +44,7 @@ final class OptimizationServiceTest extends TestCase
     {
         // Two 1 h tasks, three employees. A makespan of 1 h needs two different employees;
         // the cheapest such pair is the employees at 400 and 100.
-        $input = new OptimizationInput([100, 100], [0b111, 0b111], [500, 400, 100]);
+        $input = new OptimizationInput([100, 100], [[0, 1, 2], [0, 1, 2]], [500, 400, 100]);
 
         $result = new OptimizationService()->optimize($input);
 
@@ -76,7 +76,7 @@ final class OptimizationServiceTest extends TestCase
     {
         $state = 42;
         $next = static function (int $min, int $max) use (&$state): int {
-            $state = ($state * 1103515245 + 12345) & 0x7FFFFFFF;
+            $state = ($state * 1103515245 + 12345) % 2_147_483_648;
 
             return $min + intdiv($state, 7) % ($max - $min + 1);
         };
@@ -89,13 +89,20 @@ final class OptimizationServiceTest extends TestCase
                 $rates[] = $next(1, 6) * 100;
             }
             $durations = [];
-            $masks = [];
+            $allowedEmployees = [];
             for ($t = 0; $t < $tasks; ++$t) {
                 $durations[] = $next(1, 9) * 50;
-                $masks[] = $next(1, (1 << $employees) - 1);
+                // A random non-empty group of employees: each one is allowed with a 50% chance.
+                do {
+                    $employeesOfTask = array_values(array_filter(
+                        range(0, $employees - 1),
+                        static fn () => 1 === $next(0, 1),
+                    ));
+                } while ([] === $employeesOfTask);
+                $allowedEmployees[] = $employeesOfTask;
             }
 
-            yield "case $case" => [new OptimizationInput($durations, $masks, $rates)];
+            yield "case $case" => [new OptimizationInput($durations, $allowedEmployees, $rates)];
         }
     }
 
@@ -115,7 +122,7 @@ final class OptimizationServiceTest extends TestCase
             for ($i = 0; $i < $n; ++$i) {
                 $assignment[$i] = $rest % $m;
                 $rest = intdiv($rest, $m);
-                if (!(($input->allowedMasks[$i] >> $assignment[$i]) & 1)) {
+                if (!\in_array($assignment[$i], $input->allowedEmployees[$i], true)) {
                     $valid = false;
                     break;
                 }
@@ -145,7 +152,7 @@ final class OptimizationServiceTest extends TestCase
     {
         self::assertCount($input->taskCount(), $assignment);
         foreach ($assignment as $i => $e) {
-            self::assertSame(1, ($input->allowedMasks[$i] >> $e) & 1, "task $i on employee $e");
+            self::assertContains($e, $input->allowedEmployees[$i], "task $i on employee $e");
         }
     }
 }

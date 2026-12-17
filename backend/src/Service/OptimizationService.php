@@ -15,19 +15,17 @@ use App\Model\OptimizationResult;
  * 3. Lower bound check: stop if the makespan equals the lower bound.
  * 4. Depth-first branch-and-bound on makespan, then on cost under the best makespan.
  *
- * Both searches stop after a fixed number of nodes, never after a time limit,
+ * Both searches stop after a fixed number of steps, never after a time limit,
  * so identical inputs always give identical output.
  */
 final class OptimizationService
 {
-    public const int DEFAULT_MAKESPAN_NODE_BUDGET = 100_000;
-    public const int DEFAULT_COST_NODE_BUDGET = 25_000;
+    private const int MAX_MAKESPAN_SEARCH_STEPS = 100_000;
+    private const int MAX_COST_SEARCH_STEPS = 25_000;
     private const int MAX_LOCAL_SEARCH_PASSES = 200;
 
     /** @var list<int> */
     private array $durations;
-    /** @var list<int> */
-    private array $masks;
     /** @var list<int> */
     private array $rates;
     private int $taskCount;
@@ -36,12 +34,14 @@ final class OptimizationService
 
     /** @var list<list<int>> allowed employee indices per task, ascending */
     private array $allowed;
+    /** @var list<array<int, true>> per task, the allowed employee indices as keys, for a quick "may this employee take it?" */
+    private array $isAllowed;
     /** @var list<list<int>> allowed employee indices per task, cheapest first, then ascending */
     private array $allowedByRate;
     /** @var list<int> task indices in search order */
     private array $order;
 
-    /** @var list<int> employee bitmasks of the bound sets */
+    /** @var list<list<int>> the employee indices of each bound set, ascending */
     private array $boundSets;
     /** @var list<int> employees per bound set */
     private array $boundSetSizes;
@@ -63,11 +63,9 @@ final class OptimizationService
     private array $setLoad;
     /** @var list<int> */
     private array $setRemaining;
-    private int $nodes;
-    private int $nodeBudget;
-    private int $makespanNodeBudget;
-    private int $costNodeBudget;
-    private bool $exhausted;
+    private int $steps;
+    private int $maxSteps;
+    private bool $stepLimitReached;
     private int $bestMakespan;
     private int $bestCost;
     /** @var array<int, int> employee index per task index */
@@ -79,25 +77,13 @@ final class OptimizationService
     /** @var list<int> cheapest possible cost of order[k..] */
     private array $suffixMinCost;
 
-    public function __construct(
-        private readonly int $defaultMakespanNodeBudget = self::DEFAULT_MAKESPAN_NODE_BUDGET,
-        private readonly int $defaultCostNodeBudget = self::DEFAULT_COST_NODE_BUDGET,
-    ) {
-    }
-
-    /**
-     * @param int|null $makespanNodeBudget nodes the makespan search may explore
-     * @param int|null $costNodeBudget     nodes the cost search may explore
-     */
-    public function optimize(OptimizationInput $input, ?int $makespanNodeBudget = null, ?int $costNodeBudget = null): OptimizationResult
+    public function optimize(OptimizationInput $input): OptimizationResult
     {
         if (0 === $input->taskCount()) {
             return new OptimizationResult([], 0, 0, 0, true);
         }
 
         $this->initialise($input);
-        $this->makespanNodeBudget = $makespanNodeBudget ?? $this->defaultMakespanNodeBudget;
-        $this->costNodeBudget = $costNodeBudget ?? $this->defaultCostNodeBudget;
 
         $this->lowerBound = $this->computeLowerBound();
 
@@ -125,7 +111,6 @@ final class OptimizationService
     private function initialise(OptimizationInput $input): void
     {
         $this->durations = $input->durations;
-        $this->masks = $input->allowedMasks;
         $this->rates = $input->hourlyRates;
         $this->taskCount = $input->taskCount();
         $this->employeeCount = $input->employeeCount();
@@ -137,17 +122,14 @@ final class OptimizationService
         $this->granularity = max(1, $this->granularity);
 
         $this->allowed = [];
+        $this->isAllowed = [];
         $this->allowedByRate = [];
-        foreach ($this->masks as $mask) {
-            $list = [];
-            for ($e = 0; $e < $this->employeeCount; ++$e) {
-                if (($mask >> $e) & 1) {
-                    $list[] = $e;
-                }
-            }
-            $this->allowed[] = $list;
-            usort($list, fn (int $a, int $b) => [$this->rates[$a], $a] <=> [$this->rates[$b], $b]);
-            $this->allowedByRate[] = $list;
+        foreach ($input->allowedEmployees as $employeesOfTask) {
+            sort($employeesOfTask);
+            $this->allowed[] = $employeesOfTask;
+            $this->isAllowed[] = array_fill_keys($employeesOfTask, true);
+            usort($employeesOfTask, fn (int $a, int $b) => [$this->rates[$a], $a] <=> [$this->rates[$b], $b]);
+            $this->allowedByRate[] = $employeesOfTask;
         }
 
         // Most constrained first, then longest first, then by task index.
@@ -155,23 +137,25 @@ final class OptimizationService
         usort($this->order, fn (int $a, int $b) => [\count($this->allowed[$a]), $this->durations[$b], $a]
             <=> [\count($this->allowed[$b]), $this->durations[$a], $b]);
 
-        // Bound sets: every distinct allowed mask, plus their union.
+        // Bound sets: every distinct list of allowed employees, plus every employee allowed for some task.
+        // Keyed by the list written as text, so that identical lists are kept once.
         $sets = [];
-        $union = 0;
-        foreach ($this->masks as $mask) {
-            $sets[$mask] = true;
-            $union |= $mask;
+        $everyAllowedEmployee = [];
+        foreach ($this->allowed as $employeesOfTask) {
+            $sets[implode(',', $employeesOfTask)] = $employeesOfTask;
+            $everyAllowedEmployee = array_merge($everyAllowedEmployee, $employeesOfTask);
         }
-        $sets[$union] = true;
-        $this->boundSets = array_keys($sets);
-        sort($this->boundSets);
-        $this->boundSetSizes = array_map(self::popcount(...), $this->boundSets);
+        $everyAllowedEmployee = array_values(array_unique($everyAllowedEmployee));
+        sort($everyAllowedEmployee);
+        $sets[implode(',', $everyAllowedEmployee)] = $everyAllowedEmployee;
+        $this->boundSets = array_values($sets);
+        $this->boundSetSizes = array_map(\count(...), $this->boundSets);
 
         $this->setsOfTask = [];
-        foreach ($this->masks as $mask) {
+        foreach ($this->allowed as $employeesOfTask) {
             $list = [];
             foreach ($this->boundSets as $s => $set) {
-                if (0 === ($mask & ~$set)) {
+                if (self::isSubset($employeesOfTask, $set)) {
                     $list[] = $s;
                 }
             }
@@ -184,15 +168,16 @@ final class OptimizationService
         for ($e = 0; $e < $this->employeeCount; ++$e) {
             $list = [];
             foreach ($this->boundSets as $s => $set) {
-                if (($set >> $e) & 1) {
+                if (\in_array($e, $set, true)) {
                     $list[] = $s;
                 }
             }
             $this->setsOfEmployee[] = $list;
 
+            // One character per task: "1" when employee $e may take it.
             $signature = '';
-            foreach ($this->masks as $mask) {
-                $signature .= ($mask >> $e) & 1;
+            foreach ($this->isAllowed as $allowedForTask) {
+                $signature .= isset($allowedForTask[$e]) ? '1' : '0';
             }
             $this->signatures[] = $signature;
             $this->costSignatures[] = $signature.'|'.$this->rates[$e];
@@ -213,8 +198,8 @@ final class OptimizationService
         foreach ($this->boundSets as $s => $set) {
             $size = $this->boundSetSizes[$s];
             $inside = [];
-            foreach ($this->masks as $i => $mask) {
-                if (0 === ($mask & ~$set)) {
+            foreach ($this->setsOfTask as $i => $setsOfThisTask) {
+                if (\in_array($s, $setsOfThisTask, true)) {
                     $inside[] = $this->durations[$i];
                 }
             }
@@ -312,7 +297,7 @@ final class OptimizationService
                 for ($j = $i + 1; $j < $this->taskCount; ++$j) {
                     $a = $assignment[$i];
                     $b = $assignment[$j];
-                    if ($a === $b || !(($this->masks[$i] >> $b) & 1) || !(($this->masks[$j] >> $a) & 1)) {
+                    if ($a === $b || !isset($this->isAllowed[$i][$b]) || !isset($this->isAllowed[$j][$a])) {
                         continue;
                     }
                     $di = $this->durations[$i];
@@ -341,16 +326,16 @@ final class OptimizationService
      */
     private function searchMakespan(): bool
     {
-        $this->resetSearch($this->makespanNodeBudget);
+        $this->resetSearch(self::MAX_MAKESPAN_SEARCH_STEPS);
         $this->dfsMakespan(0);
 
-        return !$this->exhausted || $this->bestMakespan === $this->lowerBound;
+        return !$this->stepLimitReached || $this->bestMakespan === $this->lowerBound;
     }
 
     private function dfsMakespan(int $k): void
     {
-        if (++$this->nodes > $this->nodeBudget) {
-            $this->exhausted = true;
+        if (++$this->steps > $this->maxSteps) {
+            $this->stepLimitReached = true;
 
             return;
         }
@@ -369,16 +354,17 @@ final class OptimizationService
         $i = $this->order[$k];
         $d = $this->durations[$i];
 
-        // Least-loaded first; the key packs load and index so a plain integer sort is enough.
+        // Least-loaded first, then lowest index. The key is load × employeeCount + index, so a plain
+        // integer sort gives that order, and the remainder of the division gives the index back.
         $keys = [];
         foreach ($this->allowed[$i] as $e) {
-            $keys[] = $this->loads[$e] * 64 + $e;
+            $keys[] = $this->loads[$e] * $this->employeeCount + $e;
         }
         sort($keys);
 
         $tried = [];
         foreach ($keys as $key) {
-            $e = $key & 63;
+            $e = $key % $this->employeeCount;
             $limit = $this->bestMakespan - $this->granularity;
             if ($this->loads[$e] + $d > $limit) {
                 break;
@@ -395,7 +381,7 @@ final class OptimizationService
             }
             $this->unplace($i, $e);
 
-            if ($this->exhausted || $this->bestMakespan === $this->lowerBound) {
+            if ($this->stepLimitReached || $this->bestMakespan === $this->lowerBound) {
                 return;
             }
         }
@@ -421,7 +407,7 @@ final class OptimizationService
             return;
         }
 
-        $this->resetSearch($this->costNodeBudget);
+        $this->resetSearch(self::MAX_COST_SEARCH_STEPS);
         $this->costCap = $this->bestMakespan;
         $this->currentCost = 0;
         $this->dfsCost(0);
@@ -429,8 +415,8 @@ final class OptimizationService
 
     private function dfsCost(int $k): void
     {
-        if (++$this->nodes > $this->nodeBudget) {
-            $this->exhausted = true;
+        if (++$this->steps > $this->maxSteps) {
+            $this->stepLimitReached = true;
 
             return;
         }
@@ -467,17 +453,17 @@ final class OptimizationService
             $this->currentCost -= $cost;
             $this->unplace($i, $e);
 
-            if ($this->exhausted || $this->bestCost === $this->costLowerBound) {
+            if ($this->stepLimitReached || $this->bestCost === $this->costLowerBound) {
                 return;
             }
         }
     }
 
-    private function resetSearch(int $nodeBudget): void
+    private function resetSearch(int $maxSteps): void
     {
-        $this->nodeBudget = $nodeBudget;
-        $this->nodes = 0;
-        $this->exhausted = false;
+        $this->maxSteps = $maxSteps;
+        $this->steps = 0;
+        $this->stepLimitReached = false;
         $this->loads = array_fill(0, $this->employeeCount, 0);
         $this->current = array_fill(0, $this->taskCount, -1);
         $this->setLoad = array_fill(0, \count($this->boundSets), 0);
@@ -597,14 +583,12 @@ final class OptimizationService
         return $a;
     }
 
-    private static function popcount(int $value): int
+    /**
+     * @param list<int> $small
+     * @param list<int> $large
+     */
+    private static function isSubset(array $small, array $large): bool
     {
-        $count = 0;
-        while (0 !== $value) {
-            $value &= $value - 1;
-            ++$count;
-        }
-
-        return $count;
+        return [] === array_diff($small, $large);
     }
 }

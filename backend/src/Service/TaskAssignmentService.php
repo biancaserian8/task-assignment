@@ -29,47 +29,41 @@ final readonly class TaskAssignmentService
             $totalHours += $task->durationCentiHours;
         }
 
-        $eligibleMasks = [];
-        $unassignable = [];
+        // Per task (by position): the positions of the employees skilled enough to do it.
+        $eligibleEmployeesPerTask = [];
+        $unassignableTaskIds = [];
         foreach ($dataset->tasks as $task) {
-            $mask = 0;
-            foreach ($dataset->employees as $e => $employee) {
+            $eligibleEmployees = [];
+            foreach ($dataset->employees as $employeeIndex => $employee) {
                 if ($employee->isEligibleFor($task)) {
-                    $mask |= 1 << $e;
+                    $eligibleEmployees[] = $employeeIndex;
                 }
             }
-            if (0 === $mask) {
-                $unassignable[] = $task->id;
+            if ([] === $eligibleEmployees) {
+                $unassignableTaskIds[] = $task->id;
             }
-            $eligibleMasks[] = $mask;
+            $eligibleEmployeesPerTask[] = $eligibleEmployees;
         }
 
-        if ([] !== $unassignable) {
-            return new TaskAssignmentResource($source, $unassignable, self::fromHundredths($totalHours), null, null);
+        if ([] !== $unassignableTaskIds) {
+            return new TaskAssignmentResource($source, $unassignableTaskIds, self::fromHundredths($totalHours), null, null);
         }
 
-        $durations = array_map(static fn (Task $t) => $t->durationCentiHours, $dataset->tasks);
-        $rates = array_map(static fn (Employee $e) => $e->hourlyRateCents, $dataset->employees);
+        $durations = array_map(static fn (Task $task) => $task->durationCentiHours, $dataset->tasks);
+        $hourlyRates = array_map(static fn (Employee $employee) => $employee->hourlyRateCents, $dataset->employees);
 
-        $cheapestMasks = array_map(static function (int $mask) use ($rates): int {
-            $cheapest = PHP_INT_MAX;
-            foreach ($rates as $e => $rate) {
-                if (($mask >> $e) & 1) {
-                    $cheapest = min($cheapest, $rate);
-                }
-            }
-            $narrowed = 0;
-            foreach ($rates as $e => $rate) {
-                if (($mask >> $e) & 1 && $rate === $cheapest) {
-                    $narrowed |= 1 << $e;
-                }
-            }
+        // Per task: only the eligible employees with the lowest hourly rate.
+        $cheapestEmployeesPerTask = array_map(static function (array $eligibleEmployees) use ($hourlyRates): array {
+            $lowestRate = min(array_map(static fn (int $employeeIndex) => $hourlyRates[$employeeIndex], $eligibleEmployees));
 
-            return $narrowed;
-        }, $eligibleMasks);
+            return array_values(array_filter(
+                $eligibleEmployees,
+                static fn (int $employeeIndex) => $hourlyRates[$employeeIndex] === $lowestRate,
+            ));
+        }, $eligibleEmployeesPerTask);
 
-        $minCost = $this->optimizer->optimize(new OptimizationInput($durations, $cheapestMasks, $rates));
-        $minMakespan = $this->optimizer->optimize(new OptimizationInput($durations, $eligibleMasks, $rates));
+        $minCost = $this->optimizer->optimize(new OptimizationInput($durations, $cheapestEmployeesPerTask, $hourlyRates));
+        $minMakespan = $this->optimizer->optimize(new OptimizationInput($durations, $eligibleEmployeesPerTask, $hourlyRates));
 
         return new TaskAssignmentResource(
             $source,
@@ -87,22 +81,22 @@ final readonly class TaskAssignmentService
         $cost = array_fill(0, \count($dataset->employees), 0);
         $taskIds = array_fill(0, \count($dataset->employees), []);
 
-        foreach ($dataset->tasks as $i => $task) {
-            $e = $result->assignment[$i];
-            $employee = $dataset->employees[$e];
+        foreach ($dataset->tasks as $taskIndex => $task) {
+            $employeeIndex = $result->assignment[$taskIndex];
+            $employee = $dataset->employees[$employeeIndex];
             $assignments[] = ['taskId' => $task->id, 'employeeId' => $employee->id];
-            $hours[$e] += $task->durationCentiHours;
-            $cost[$e] += $employee->hourlyRateCents * $task->durationCentiHours;
-            $taskIds[$e][] = $task->id;
+            $hours[$employeeIndex] += $task->durationCentiHours;
+            $cost[$employeeIndex] += $employee->hourlyRateCents * $task->durationCentiHours;
+            $taskIds[$employeeIndex][] = $task->id;
         }
 
         $employees = [];
-        foreach ($dataset->employees as $e => $employee) {
+        foreach ($dataset->employees as $employeeIndex => $employee) {
             $employees[] = [
                 'employeeId' => $employee->id,
-                'totalAssignedHours' => self::fromHundredths($hours[$e]),
-                'cost' => self::money($cost[$e]),
-                'taskIds' => $taskIds[$e],
+                'totalAssignedHours' => self::fromHundredths($hours[$employeeIndex]),
+                'cost' => self::money($cost[$employeeIndex]),
+                'taskIds' => $taskIds[$employeeIndex],
             ];
         }
 

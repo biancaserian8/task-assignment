@@ -168,12 +168,12 @@ exact search (see [ADR 0001](docs/adr/0001-makespan-heuristic-with-bounded-branc
    skill-3 work over 5 eligible employees gives 10.2 hours, so a lower bound of 11 hours
    (every duration is a whole number of hours).
 4. If the makespan is still above the lower bound: a depth-first branch-and-bound search, limited
-   to 100 000 nodes.
+   to 100 000 steps.
 
 `optimal: true` means the makespan is proven minimal: it equals `lowerBound`, or the search
-finished within its budget. `optimal: false` means the makespan is the best found, and the true
+finished within its step limit. `optimal: false` means the makespan is the best found, and the true
 minimum is between `lowerBound` and `makespan`. Among assignments with the same makespan, the
-optimization then looks for the lowest cost, within a budget of 25 000 nodes.
+optimization then looks for the lowest cost, within a limit of 25 000 steps.
 
 **Determinism.** The optimization uses no randomness and no time limit. Every tie is broken by a fixed
 order (employee and task position, sorted by ID), so identical input gives identical output.
