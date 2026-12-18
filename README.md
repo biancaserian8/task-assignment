@@ -144,8 +144,8 @@ Paths are relative to `backend/`, the working directory inside the container.
 | `Controller/` | `AssignTasksController` (`POST /api/assign-tasks`), `HealthController` |
 | `Command/` | `AssignTasksCommand` (`app:assign-tasks`), `ExportFixturesCommand` (`app:export-fixtures`) |
 | `Request/` | The expected request body and its validation rules |
-| `Resource/` | The response: `TaskAssignmentResource`, with one `SolutionResource` per variant |
-| `Service/` | `DatasetLoaderService` (request, files or sample to a dataset), `TaskAssignmentService` (computes both solutions), `OptimizationService` (the optimization algorithm), `ResponseFixturesService` (the frontend's fixtures) |
+| `Resource/` | The response: `TaskAssignmentResource`, with one `VariantSolutionResource` per variant |
+| `Service/` | `DatasetLoaderService` (request, files or sample to a dataset), `TaskAssignmentService` (computes both solutions), `MinCostService` (the cheapest assignment), `MinMakespanService` (the assignment that finishes earliest), `ResponseFixturesService` (the frontend's fixtures) |
 | `Model/` | `Dataset`, `Employee`, `Task`, and the optimization's internal `OptimizationInput` and `OptimizationResult` |
 | `Enum/` | `AssignmentStatus`, `DatasetSource`, `AssignTasksExitCode` |
 | `Exception/` | `InvalidDatasetException` |

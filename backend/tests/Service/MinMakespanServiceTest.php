@@ -5,15 +5,15 @@ declare(strict_types=1);
 namespace App\Tests\Service;
 
 use App\Model\OptimizationInput;
-use App\Service\OptimizationService;
+use App\Service\MinMakespanService;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-final class OptimizationServiceTest extends TestCase
+final class MinMakespanServiceTest extends TestCase
 {
     public function testNoTasksGivesEmptyResult(): void
     {
-        $result = new OptimizationService()->optimize(new OptimizationInput([], [], [100]));
+        $result = new MinMakespanService()->solve(new OptimizationInput([], [], [100]));
 
         self::assertSame([], $result->assignment);
         self::assertSame(0, $result->makespan);
@@ -25,7 +25,7 @@ final class OptimizationServiceTest extends TestCase
         // Employee 0 alone may take tasks 0 and 1 (4 h together); everyone may take task 2.
         $input = new OptimizationInput([200, 200, 100], [[0], [0], [0, 1, 2]], [100, 100, 100]);
 
-        $result = new OptimizationService()->optimize($input);
+        $result = new MinMakespanService()->solve($input);
 
         self::assertSame(400, $result->lowerBound);
         self::assertSame(400, $result->makespan);
@@ -37,7 +37,7 @@ final class OptimizationServiceTest extends TestCase
         // Three 5 h tasks on two employees: two of them must share an employee.
         $input = new OptimizationInput([500, 500, 500], [[0, 1], [0, 1], [0, 1]], [100, 100]);
 
-        self::assertSame(1000, new OptimizationService()->optimize($input)->lowerBound);
+        self::assertSame(1000, new MinMakespanService()->solve($input)->lowerBound);
     }
 
     public function testPrefersCheaperAssignmentWhenMakespanIsEqual(): void
@@ -46,7 +46,7 @@ final class OptimizationServiceTest extends TestCase
         // the cheapest such pair is the employees at 400 and 100.
         $input = new OptimizationInput([100, 100], [[0, 1, 2], [0, 1, 2]], [500, 400, 100]);
 
-        $result = new OptimizationService()->optimize($input);
+        $result = new MinMakespanService()->solve($input);
 
         self::assertSame(100, $result->makespan);
         self::assertSame((400 + 100) * 100, $result->cost);
@@ -60,7 +60,7 @@ final class OptimizationServiceTest extends TestCase
     {
         [$bestMakespan, $bestCost] = self::exhaustive($input);
 
-        $result = new OptimizationService()->optimize($input);
+        $result = new MinMakespanService()->solve($input);
 
         self::assertSame($bestMakespan, $result->makespan, 'makespan');
         self::assertSame($bestCost, $result->cost, 'cost at that makespan');

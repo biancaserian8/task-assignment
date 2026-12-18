@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Model;
 
 /**
- * The answer of the OptimizationService, by position. TaskAssignmentService turns it into IDs.
+ * The answer of MinMakespanService or MinCostService, by position. TaskAssignmentService turns it into IDs.
  */
 final readonly class OptimizationResult
 {

@@ -8,7 +8,7 @@ namespace App\Resource;
  * One variant's solution: the assignment, its total cost and makespan, and every employee's load.
  * Hours and money are in currency units and hours, rounded to 2 decimals.
  */
-final readonly class SolutionResource implements \JsonSerializable
+final readonly class VariantSolutionResource implements \JsonSerializable
 {
     /**
      * @param list<array{taskId: int, employeeId: int}>                                                        $assignments sorted by taskId

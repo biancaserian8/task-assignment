@@ -5,10 +5,8 @@ declare(strict_types=1);
 namespace App\Model;
 
 /**
- * Integer-only view of a dataset for the OptimizationService. Tasks and employees are addressed
- * by position, not by ID. Each task carries the list of employees it may be assigned to, which
- * lets one optimization serve both variants: the cost variant keeps only the cheapest eligible
- * employees of each task.
+ * Integer-only view of a dataset for MinMakespanService and MinCostService. Tasks and employees are addressed
+ * by position, not by ID. Each task carries the list of employees it may be assigned to.
  */
 final readonly class OptimizationInput
 {

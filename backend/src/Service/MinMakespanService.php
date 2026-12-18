@@ -8,7 +8,7 @@ use App\Model\OptimizationInput;
 use App\Model\OptimizationResult;
 
 /**
- * Minimises makespan first and cost second. See docs/adr/0001.
+ * Finds the assignment with the lowest makespan, and among those the cheapest. See docs/adr/0001.
  *
  * 1. First assignment: most constrained task first, longest first, to the least-loaded allowed employee.
  * 2. Local search: moves and swaps that improve (makespan, employees at makespan, cost).
@@ -18,7 +18,7 @@ use App\Model\OptimizationResult;
  * Both searches stop after a fixed number of steps, never after a time limit,
  * so identical inputs always give identical output.
  */
-final class OptimizationService
+final class MinMakespanService
 {
     private const int MAX_MAKESPAN_SEARCH_STEPS = 100_000;
     private const int MAX_COST_SEARCH_STEPS = 25_000;
@@ -77,7 +77,7 @@ final class OptimizationService
     /** @var list<int> cheapest possible cost of order[k..] */
     private array $suffixMinCost;
 
-    public function optimize(OptimizationInput $input): OptimizationResult
+    public function solve(OptimizationInput $input): OptimizationResult
     {
         if (0 === $input->taskCount()) {
             return new OptimizationResult([], 0, 0, 0, true);

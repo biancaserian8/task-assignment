@@ -10,7 +10,7 @@ use App\Model\Employee;
 use App\Model\OptimizationInput;
 use App\Model\OptimizationResult;
 use App\Model\Task;
-use App\Resource\SolutionResource;
+use App\Resource\VariantSolutionResource;
 use App\Resource\TaskAssignmentResource;
 
 /**
@@ -18,8 +18,10 @@ use App\Resource\TaskAssignmentResource;
  */
 final readonly class TaskAssignmentService
 {
-    public function __construct(private OptimizationService $optimizer)
-    {
+    public function __construct(
+        private MinCostService $minCostService,
+        private MinMakespanService $minMakespanService,
+    ) {
     }
 
     public function assign(Dataset $dataset, DatasetSource $source): TaskAssignmentResource
@@ -51,30 +53,21 @@ final readonly class TaskAssignmentService
 
         $durations = array_map(static fn (Task $task) => $task->durationCentiHours, $dataset->tasks);
         $hourlyRates = array_map(static fn (Employee $employee) => $employee->hourlyRateCents, $dataset->employees);
+        $input = new OptimizationInput($durations, $eligibleEmployeesPerTask, $hourlyRates);
 
-        // Per task: only the eligible employees with the lowest hourly rate.
-        $cheapestEmployeesPerTask = array_map(static function (array $eligibleEmployees) use ($hourlyRates): array {
-            $lowestRate = min(array_map(static fn (int $employeeIndex) => $hourlyRates[$employeeIndex], $eligibleEmployees));
-
-            return array_values(array_filter(
-                $eligibleEmployees,
-                static fn (int $employeeIndex) => $hourlyRates[$employeeIndex] === $lowestRate,
-            ));
-        }, $eligibleEmployeesPerTask);
-
-        $minCost = $this->optimizer->optimize(new OptimizationInput($durations, $cheapestEmployeesPerTask, $hourlyRates));
-        $minMakespan = $this->optimizer->optimize(new OptimizationInput($durations, $eligibleEmployeesPerTask, $hourlyRates));
+        $minCost = $this->minCostService->solve($input);
+        $minMakespan = $this->minMakespanService->solve($input);
 
         return new TaskAssignmentResource(
             $source,
             [],
             self::fromHundredths($totalHours),
-            $this->solution($dataset, $minCost, withBound: false),
-            $this->solution($dataset, $minMakespan, withBound: true),
+            $this->variantSolution($dataset, $minCost, withBound: false),
+            $this->variantSolution($dataset, $minMakespan, withBound: true),
         );
     }
 
-    private function solution(Dataset $dataset, OptimizationResult $result, bool $withBound): SolutionResource
+    private function variantSolution(Dataset $dataset, OptimizationResult $result, bool $withBound): VariantSolutionResource
     {
         $assignments = [];
         $hours = array_fill(0, \count($dataset->employees), 0);
@@ -100,7 +93,7 @@ final readonly class TaskAssignmentService
             ];
         }
 
-        return new SolutionResource(
+        return new VariantSolutionResource(
             $assignments,
             self::money($result->cost),
             self::fromHundredths($result->makespan),

@@ -19,8 +19,8 @@ final readonly class TaskAssignmentResource implements \JsonSerializable
         public DatasetSource $source,
         public array $unassignableTaskIds,
         public int|float $totalHours,
-        public ?SolutionResource $minCost,
-        public ?SolutionResource $minMakespan,
+        public ?VariantSolutionResource $minCost,
+        public ?VariantSolutionResource $minMakespan,
     ) {
     }
 

@@ -7,7 +7,7 @@ namespace App\Command;
 use App\Enum\AssignmentStatus;
 use App\Enum\AssignTasksExitCode;
 use App\Exception\InvalidDatasetException;
-use App\Resource\SolutionResource;
+use App\Resource\VariantSolutionResource;
 use App\Resource\TaskAssignmentResource;
 use App\Service\DatasetLoaderService;
 use App\Service\TaskAssignmentService;
@@ -73,7 +73,7 @@ final readonly class AssignTasksCommand
         $this->renderSolution($io, 'Minimum makespan', $result->minMakespan);
     }
 
-    private function renderSolution(SymfonyStyle $io, string $title, SolutionResource $solution): void
+    private function renderSolution(SymfonyStyle $io, string $title, VariantSolutionResource $solution): void
     {
         $io->section($title);
 

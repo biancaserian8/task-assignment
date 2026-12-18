@@ -7,7 +7,8 @@ namespace App\Tests\Service;
 use App\Enum\DatasetSource;
 use App\Model\Dataset;
 use App\Service\DatasetLoaderService;
-use App\Service\OptimizationService;
+use App\Service\MinCostService;
+use App\Service\MinMakespanService;
 use App\Service\TaskAssignmentService;
 use App\Tests\Factory\DatasetFactory;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -19,7 +20,7 @@ final class TaskAssignmentServiceTest extends KernelTestCase
 
     protected function setUp(): void
     {
-        $this->service = new TaskAssignmentService(new OptimizationService());
+        $this->service = self::createService();
     }
 
     public function testInfeasibleWhenATaskHasNoEligibleEmployee(): void
@@ -185,7 +186,7 @@ final class TaskAssignmentServiceTest extends KernelTestCase
         $dataset = DatasetFactory::random(7, 30, 200);
 
         $first = json_encode($this->service->assign($dataset, DatasetSource::Request));
-        $second = json_encode(new TaskAssignmentService(new OptimizationService())->assign(DatasetFactory::random(7, 30, 200), DatasetSource::Request));
+        $second = json_encode(self::createService()->assign(DatasetFactory::random(7, 30, 200), DatasetSource::Request));
 
         self::assertSame($first, $second);
     }
@@ -286,5 +287,12 @@ final class TaskAssignmentServiceTest extends KernelTestCase
         foreach ($solution['employees'] as $summary) {
             self::assertEqualsWithDelta($hours[$summary['employeeId']] / 100, $summary['totalAssignedHours'], 1e-9);
         }
+    }
+
+    private static function createService(): TaskAssignmentService
+    {
+        $minMakespan = new MinMakespanService();
+
+        return new TaskAssignmentService(new MinCostService($minMakespan), $minMakespan);
     }
 }
